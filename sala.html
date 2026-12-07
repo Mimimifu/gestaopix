@@ -199,6 +199,7 @@
             <span class="txt">🛍️ Cliente</span>
             <button class="btn-s" style="width: 35px; padding: 5px;" onclick="document.body.classList.toggle('collapsed')">☰</button>
         </div>
+        <button class="btn-s" id="btn-language" onclick="openM('m-languages')">🈯 <span class="txt">Idioma</span></button>
         <button class="btn-s" onclick="openM('m-join')">🌐 <span class="txt">Entrar na Sala</span></button>
         <button class="btn-s" onclick="toggleChat()">💬 <span class="txt">Chat</span> <span id="notif" style="display:none;color:red;">●</span></button>
         <div style="margin-top: auto; display: flex; flex-direction: column; gap: 5px;">
@@ -234,6 +235,13 @@
     </div>
 
     <!-- Modais -->
+    <div id="m-languages" class="modal" role="dialog" aria-modal="true" aria-labelledby="language-title"><div class="modal-c">
+        <h3 id="language-title">Idioma</h3>
+        <button class="btn-p" lang="pt-BR" data-language="pt" onclick="setLang('pt')">Português</button>
+        <button class="btn-p" lang="en" data-language="en" onclick="setLang('en')">English</button>
+        <button class="btn-p" lang="zh-Hant" data-language="zh" onclick="setLang('zh')">繁體中文</button>
+        <button class="btn-s" onclick="closeM()">Fechar</button>
+    </div></div>
     <div id="m-pay" class="modal"><div class="modal-c">
         <h3 id="p-n">Produto:</h3>
         <div class="pix-key-display" id="p-x" onclick="copyPix()">Chave PIX</div>
