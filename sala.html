@@ -2,7 +2,7 @@
 <html lang="pt-br" data-theme="light">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GestãoPIX | Sala</title>
     <style>
         :root {
@@ -179,7 +179,15 @@
                 padding: 5px;
                 justify-content: space-around;
             }
-            main { padding-bottom: 70px; }
+            aside { overflow-x: auto; overflow-y: hidden; justify-content: flex-start; gap: 6px; }
+            aside > button, aside > div { flex: 0 0 auto; }
+            aside > div:last-child { flex-direction: row !important; margin-top: 0 !important; gap: 6px !important; }
+            aside button { min-width: 44px; min-height: 44px; margin-top: 0 !important; }
+            main { min-width: 0; padding: 10px 10px 75px; }
+            .header input { min-width: 0; flex: 1 1 140px !important; }
+            .header select { min-width: 0; flex: 1 1 100px !important; }
+            .sala-info { overflow-wrap: anywhere; }
+            .card { min-width: 0; overflow-wrap: anywhere; }
             .txt, .nav-head { display: none !important; }
         }
     </style>
@@ -191,6 +199,7 @@
             <span class="txt">🛍️ Cliente</span>
             <button class="btn-s" style="width: 35px; padding: 5px;" onclick="document.body.classList.toggle('collapsed')">☰</button>
         </div>
+        <button class="btn-s" id="btn-language" onclick="openM('m-languages')">🈯 <span class="txt">Idioma</span></button>
         <button class="btn-s" onclick="openM('m-join')">🌐 <span class="txt">Entrar na Sala</span></button>
         <button class="btn-s" onclick="toggleChat()">💬 <span class="txt">Chat</span> <span id="notif" style="display:none;color:red;">●</span></button>
         <div style="margin-top: auto; display: flex; flex-direction: column; gap: 5px;">
@@ -209,7 +218,7 @@
             <span id="salaBadge" class="sala-info">🏠 Sala: nenhuma</span>
             <span id="realtimeBadge" class="realtime-badge">📡 Local</span>
         </div>
-        <div id="status" style="font-size: 0.6rem; color: var(--warning); margin-bottom: 10px;">🔍 Entre em uma sala para ver os produtos</div>
+        <div id="status" role="status" aria-live="polite" style="font-size: 0.9rem; color: var(--text); margin-bottom: 10px;">Entre em uma sala para ver os produtos.</div>
         <div class="grid" id="list"></div>
     </main>
 
@@ -226,6 +235,13 @@
     </div>
 
     <!-- Modais -->
+    <div id="m-languages" class="modal" role="dialog" aria-modal="true" aria-labelledby="language-title"><div class="modal-c">
+        <h3 id="language-title">Idioma</h3>
+        <button class="btn-p" lang="pt-BR" data-language="pt" onclick="setLang('pt')">Português</button>
+        <button class="btn-p" lang="en" data-language="en" onclick="setLang('en')">English</button>
+        <button class="btn-p" lang="zh-Hant" data-language="zh" onclick="setLang('zh')">繁體中文</button>
+        <button class="btn-s" onclick="closeM()">Fechar</button>
+    </div></div>
     <div id="m-pay" class="modal"><div class="modal-c">
         <h3 id="p-n">Produto:</h3>
         <div class="pix-key-display" id="p-x" onclick="copyPix()">Chave PIX</div>
@@ -283,7 +299,8 @@
         // ============================================
         function init() {
             // Tentar carregar dados do admin
-            const saved = localStorage.getItem(STORAGE_KEY);
+            const isPeerLink = new URLSearchParams(window.location.search).has('codigo');
+            const saved = isPeerLink ? null : localStorage.getItem(STORAGE_KEY);
             if (saved && JSON.parse(saved).length > 0) {
                 db = JSON.parse(saved);
                 render();
@@ -300,6 +317,10 @@
                     const jsonStr = decodeURIComponent(escape(atob(codigo)));
                     const dados = JSON.parse(jsonStr);
 
+                    if (dados.sala && dados.modo === 'peer') {
+                        conectarSalaPeer(dados);
+                        return;
+                    }
                     if (dados.sala) {
                         salaAtual = dados.sala;
                         document.getElementById('salaBadge').textContent = `🏠 Sala: ${salaAtual}`;
@@ -382,15 +403,15 @@
                 localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
                 render();
                 updFilt();
-                document.getElementById('status').innerHTML = `✅ ${db.length} produtos da sala "${sala}" (local)`;
+                document.getElementById('status').textContent = `✅ ${db.length} produtos da sala "${sala}" (local)`;
                 console.log(`✅ ${db.length} produtos carregados da sala "${sala}"`);
             } else {
-                document.getElementById('status').innerHTML = `⚠️ Sala "${sala}" não encontrada localmente.`;
+                document.getElementById('status').textContent = `⚠️ Sala "${sala}" não encontrada localmente.`;
                 console.warn(`⚠️ Sala "${sala}" não encontrada em:`, Object.keys(salasData));
 
                 // Se tiver Supabase, tentar carregar de lá
                 if (supabaseClient) {
-                    document.getElementById('status').innerHTML = `🔄 Buscando sala "${sala}" no Supabase...`;
+                    document.getElementById('status').textContent = `🔄 Buscando sala "${sala}" no Supabase...`;
                     carregarDadosSupabase();
                 } else {
                     // Criar sala vazia se não existir
@@ -406,7 +427,7 @@
                         localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
                         render();
                         updFilt();
-                        document.getElementById('status').innerHTML = `✅ Sala "${sala}" criada com produtos de exemplo!`;
+                        document.getElementById('status').textContent = `✅ Sala "${sala}" criada com produtos de exemplo!`;
                         alert(`✅ Sala "${sala}" criada com produtos de exemplo!`);
                     }
                 }
@@ -419,7 +440,7 @@
         async function carregarDadosSupabase() {
             if (!supabaseClient || !salaAtual) return;
             try {
-                document.getElementById('status').innerHTML = '🔄 Carregando do Supabase...';
+                document.getElementById('status').textContent = '🔄 Carregando do Supabase...';
                 const { data, error } = await supabaseClient
                     .from('produtos')
                     .select('*')
@@ -436,14 +457,14 @@
                     localStorage.setItem(SALAS_KEY, JSON.stringify(salasData));
                     render();
                     updFilt();
-                    document.getElementById('status').innerHTML = `✅ ${db.length} produtos do Supabase (sala: ${salaAtual})`;
+                    document.getElementById('status').textContent = `✅ ${db.length} produtos do Supabase (sala: ${salaAtual})`;
                     console.log(`✅ ${db.length} produtos carregados do Supabase`);
                 } else {
-                    document.getElementById('status').innerHTML = `📭 Nenhum produto na sala "${salaAtual}" no Supabase`;
+                    document.getElementById('status').textContent = `📭 Nenhum produto na sala "${salaAtual}" no Supabase`;
                 }
             } catch (err) {
                 console.error('❌ Erro ao carregar do Supabase:', err);
-                document.getElementById('status').innerHTML = '❌ Erro ao carregar dados do Supabase';
+                document.getElementById('status').textContent = '❌ Erro ao carregar dados do Supabase';
             }
         }
 
@@ -522,7 +543,8 @@
 
         function sendChat() {
             const input = document.getElementById('chat-i');
-            if (!input.value || !supabaseClient || !salaAtual) return;
+            if (!input.value) return;
+            if (!supabaseClient || !salaAtual) { alert('O chat está disponível somente em salas Supabase conectadas.'); return; }
             supabaseClient.from('mensagens').insert({
                 sala_id: salaAtual,
                 texto: input.value,
@@ -589,5 +611,8 @@
 
         window.onload = init;
     </script>
+    <script src="./peerjs.min.js"></script>
+    <script src="./catalog-render.js"></script>
+    <script src="./peer-client.js"></script>
 </body>
 </html>
