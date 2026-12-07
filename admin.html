@@ -2,7 +2,7 @@
 <html lang="pt-br" data-theme="light">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GestãoPIX | Admin</title>
     <style>
         :root {
@@ -212,7 +212,17 @@
                 padding: 5px;
                 justify-content: space-around;
             }
-            main { padding-bottom: 70px; }
+            aside { overflow-x: auto; overflow-y: hidden; justify-content: flex-start; gap: 6px; }
+            aside > button, aside > div { flex: 0 0 auto; }
+            aside > div:last-child { flex-direction: row !important; margin-top: 0 !important; gap: 6px !important; }
+            aside button { min-width: 44px; min-height: 44px; margin-top: 0 !important; }
+            main { min-width: 0; padding: 10px 10px 75px; }
+            .header input { min-width: 0; flex: 1 1 140px !important; }
+            .header select { min-width: 0; flex: 1 1 100px !important; }
+            .header button { min-height: 44px; }
+            .header .txt { display: inline !important; }
+            .sala-info { overflow-wrap: anywhere; }
+            .card { min-width: 0; overflow-wrap: anywhere; }
             .txt, .nav-head { display: none !important; }
         }
     </style>
@@ -245,12 +255,14 @@
             <input type="text" id="srch" placeholder="Buscar..." style="flex:2" oninput="render()">
             <select id="filt" style="flex:1" onchange="render()"><option>Tudo</option></select>
             <button class="btn-success btn-sm" onclick="gerarCodigoSala()">🔗 <span class="txt">Copiar Link da Sala</span></button>
-            <span id="supabaseStatus" class="status-supabase offline">☁️ Offline</span>
+            <label for="connectionMode">Conexão</label>
+            <select id="connectionMode"><option value="peer">PeerJS (padrão)</option><option value="supabase">Supabase</option></select>
+            <span id="supabaseStatus" class="status-supabase offline" role="status" aria-live="polite">PeerJS: aguardando sala</span>
             <span class="role-badge admin">👑 Admin</span>
             <span id="salaBadge" class="sala-info">🏠 Sala: local</span>
             <span id="realtimeBadge" class="realtime-badge">📡 Local</span>
         </div>
-        <div id="status" style="font-size: 0.6rem; color: var(--primary); margin-bottom: 10px;">Modo Local</div>
+        <div id="status" role="status" aria-live="polite" style="font-size: 0.9rem; color: var(--text); margin-bottom: 10px;">Modo local</div>
         <div class="grid" id="list"></div>
     </main>
 
@@ -289,7 +301,7 @@
     <div id="m-supabase" class="modal"><div class="modal-c">
         <h3>☁️ Configurar Supabase</h3>
         <p style="font-size:0.8rem;color:#865;">Configuração <a href="https://github.com/Mimimifu/gestaopix/blob/main/readme-supabase-config.md">Readme.md</a></p>
-        <p style="font-size:0.8rem;color:#666;">URL e chave anon do seu projeto Supabase</p>
+        <p style="font-size:0.8rem;color:var(--text);">Informe a URL e a chave pública anon ou publishable do seu próprio projeto. Elas serão incluídas no link. Nunca use a chave secreta ou service_role.</p>
         <input type="text" id="sb-url" placeholder="URL (ex: https://xxx.supabase.co)">
         <input type="text" id="sb-key" placeholder="Chave anon (ex: eyJ...)">
         <button class="btn-p" onclick="salvarConfigSupabase()">💾 Salvar e Conectar</button>
@@ -301,7 +313,7 @@
     <div id="m-codigo" class="modal"><div class="modal-c">
             <h3>🔗 Link da Sala</h3>
             <p style="font-size:0.8rem;color:#333;">Configuração <a href="https://github.com/Mimimifu/gestaopix/blob/main/readme-supabase-config.md">Readme.md</a></p>
-            <p style="font-size:0.8rem;color:#833;">Copie este link e compartilhe com seus clientes</p>
+            <p style="font-size:0.8rem;color:var(--text);">Compartilhe somente com seus clientes. No modo PeerJS, mantenha o administrador aberto. A conexão usa um serviço público de sinalização e pode expor metadados de rede; ela pode falhar em algumas redes. O link dá acesso ao catálogo e não autentica o lojista; confirme a chave PIX antes de pagar. O chat existente funciona somente com Supabase.</p>
             <div class="code-display" id="codigoGerado">Carregando...</div>
             <button class="btn-copy-code" onclick="copiarCodigo()">📋 Copiar Link</button>
             <button class="btn-s" onclick="closeM()">Fechar</button>
@@ -380,7 +392,7 @@
             const salaSalva = localStorage.getItem('sala_atual_admin');
             if (salaSalva) { salaAtual = salaSalva; document.getElementById('salaBadge').textContent = `🏠 Sala: ${salaAtual}`; }
             render(); updFilt();
-            if (supabaseConfig) testarSupabase();
+            if (window.iniciarConexaoSelecionada) iniciarConexaoSelecionada();
         }
 
         // ============================================
@@ -392,19 +404,22 @@
                 return;
             }
 
-            // Coletar dados para o código
-            const dadosSala = {
-                sala: salaAtual,
-                url: window.location.origin,
-                supabase: supabaseConfig || null
-            };
+            const modo = document.getElementById('connectionMode').value;
+            if (modo === 'supabase' && !supabaseConfig) { alert('Configure o Supabase antes de gerar o link.'); return; }
+            if (modo === 'supabase' && !chavePublicaSupabase(supabaseConfig.key)) { alert('Configure uma chave pública anon ou publishable antes de gerar o link.'); return; }
+            if (modo === 'peer' && !window.peerAdminId) { alert('Aguarde a conexão PeerJS ficar pronta para gerar o link.'); return; }
+            const dadosSala = modo === 'peer'
+                ? { sala: salaAtual, modo: 'peer', peerId: window.peerAdminId }
+                : { sala: salaAtual, modo: 'supabase', supabase: supabaseConfig };
 
             // Codificar em Base64
             const jsonStr = JSON.stringify(dadosSala);
             const base64 = btoa(unescape(encodeURIComponent(jsonStr)));
 
             // Montar link completo
-            const linkCompleto = `${window.location.origin}/sala.html?codigo=${base64}`;
+            const linkSala = new URL('./sala.html', window.location.href);
+            linkSala.searchParams.set('codigo', base64);
+            const linkCompleto = linkSala.href;
 
             // Mostrar no modal
             document.getElementById('codigoGerado').textContent = linkCompleto;
@@ -444,6 +459,7 @@
             db = salasData[nome];
             localStorage.setItem('gpx_db_admin', JSON.stringify(db));
             render(); updFilt();
+            iniciarConexaoSelecionada();
             alert(`✅ Sala "${nome}" criada! Clique em 🔗 Copiar Link da Sala para compartilhar.`);
         }
 
@@ -458,11 +474,26 @@
             openM('m-supabase');
         }
 
+        function chavePublicaSupabase(key) {
+            if (typeof key !== 'string') return false;
+            if (key.startsWith('sb_publishable_')) return true;
+            try {
+                const parts = key.split('.');
+                return parts.length === 3 && JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/'))).role === 'anon';
+            } catch { return false; }
+        }
+
         function salvarConfigSupabase() {
             const url = document.getElementById('sb-url').value.trim();
             const key = document.getElementById('sb-key').value.trim();
             if (!url || !key) { alert('Preencha URL e chave.'); return; }
+            try {
+                if (new URL(url).protocol !== 'https:' || !chavePublicaSupabase(key)) throw new Error();
+            } catch { alert('Use uma URL HTTPS e somente a chave pública anon ou publishable. Nunca use a chave secreta.'); return; }
             supabaseConfig = { url, key };
+            document.getElementById('connectionMode').value = 'supabase';
+            localStorage.setItem('gpx_connection_mode', 'supabase');
+            pararPeerAdmin();
             localStorage.setItem('supabase_config_admin', JSON.stringify(supabaseConfig));
             testarSupabase();
             closeM();
@@ -564,6 +595,7 @@
                 closeM();
                 render();
                 updFilt();
+                enviarCatalogoPeer();
             };
             if (file) { const r = new FileReader();
                 r.onload = e => act(e.target.result);
@@ -582,6 +614,7 @@
             }
             render();
             updFilt();
+            enviarCatalogoPeer();
         }
 
         // ============================================
@@ -621,6 +654,7 @@
         function sendChat() {
             const input = document.getElementById('chat-i');
             if (!input.value) return;
+            if (document.getElementById('connectionMode').value === 'peer') { alert('O chat está disponível somente no modo Supabase.'); return; }
             addMsg(input.value, 'me');
             if (supabaseClient && salaAtual !== 'local') {
                 supabaseClient.from('mensagens').insert({ sala_id: salaAtual, texto: input.value, remetente: 'admin' });
@@ -697,6 +731,7 @@
                         localStorage.setItem('salas_locais_admin', JSON.stringify(salasData));
                         render();
                         updFilt();
+                        enviarCatalogoPeer();
                         alert('✅ Importado!');
                     }
                 } catch (err) { alert('❌ Erro: ' + err.message); }
@@ -720,5 +755,8 @@
 
         window.onload = init;
     </script>
+    <script src="./peerjs.min.js"></script>
+    <script src="./catalog-render.js"></script>
+    <script src="./peer-admin.js"></script>
 </body>
 </html>
